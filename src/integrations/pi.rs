@@ -435,6 +435,32 @@ mod tests {
     }
 
     #[test]
+    fn pi_extension_disables_tool_when_session_has_no_ui() {
+        assert!(
+            PI_EXTENSION_SOURCE.contains("pi.on(\"session_start\""),
+            "Pi extension must reconcile active tools on session_start"
+        );
+        assert!(
+            PI_EXTENSION_SOURCE.contains("pi.on(\"before_agent_start\""),
+            "Pi extension must reconcile active tools on before_agent_start"
+        );
+        assert!(
+            PI_EXTENSION_SOURCE.contains("pi.getActiveTools()")
+                && PI_EXTENSION_SOURCE.contains("pi.setActiveTools("),
+            "Pi extension must use getActiveTools/setActiveTools to strip or restore the tool"
+        );
+        assert!(
+            PI_EXTENSION_SOURCE.contains("!ctx?.hasUI && hasTool"),
+            "Pi extension must deactivate the tool when ctx.hasUI is false"
+        );
+        assert!(
+            PI_EXTENSION_SOURCE.contains("if (ctx && !ctx.hasUI)")
+                && PI_EXTENSION_SOURCE.contains("error: \"no_ui\""),
+            "Pi extension execute handler must guard against running without UI"
+        );
+    }
+
+    #[test]
     fn pi_extension_source_contains_install_placeholders() {
         assert!(
             PI_EXTENSION_SOURCE.contains("__PLAN_REVIEWER_BIN__"),

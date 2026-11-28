@@ -8,9 +8,22 @@ const PLAN_REVIEWER_BIN = "__PLAN_REVIEWER_BIN__";
 // Prompt-only shell snippet for slash-command instructions. Subprocess execution
 // below intentionally uses the raw binary path with execFileSync argv separation.
 const PLAN_REVIEWER_COMMAND = shellQuote(PLAN_REVIEWER_BIN);
+const PLAN_REVIEW_TOOL_NAME = "plan_reviewer_submit_plan";
 
 function shellQuote(value: string): string {
   return `'${value.replace(/'/g, `'\\''`)}'`;
+}
+
+// Non-interactive sessions (pi -p, --mode json, subagents) report ctx.hasUI === false.
+// Deactivate the tool there so Pi omits its declaration and promptGuidelines from the prompt.
+function reconcilePlanReviewTool(pi: any, ctx: any): void {
+  const active: string[] = pi.getActiveTools();
+  const hasTool = active.includes(PLAN_REVIEW_TOOL_NAME);
+  if (!ctx?.hasUI && hasTool) {
+    pi.setActiveTools(active.filter((name: string) => name !== PLAN_REVIEW_TOOL_NAME));
+  } else if (ctx?.hasUI && !hasTool) {
+    pi.setActiveTools([...active, PLAN_REVIEW_TOOL_NAME]);
+  }
 }
 
 function sendCommandPrompt(pi: any, ctx: any, prompt: string, queuedMessage: string): void {
@@ -18,7 +31,9 @@ function sendCommandPrompt(pi: any, ctx: any, prompt: string, queuedMessage: str
     pi.sendUserMessage(prompt);
   } else {
     pi.sendUserMessage(prompt, { deliverAs: "followUp" });
-    ctx.ui.notify(queuedMessage, "info");
+    if (ctx?.hasUI) {
+      ctx.ui.notify(queuedMessage, "info");
+    }
   }
 }
 
@@ -67,6 +82,14 @@ If stdout contains \`{"behavior":"deny","message":"<feedback>"}\`, say: \`Review
 If there is no stdout, say: \`The code review process exited without a result.\` and ask whether to proceed.`;
 
 export default function planReviewer(pi: any): void {
+  pi.on("session_start", (_event: any, ctx: any) => {
+    reconcilePlanReviewTool(pi, ctx);
+  });
+
+  pi.on("before_agent_start", (_event: any, ctx: any) => {
+    reconcilePlanReviewTool(pi, ctx);
+  });
+
   pi.registerCommand("plan-reviewer:annotate", {
     description: "Open a markdown file in the plan-reviewer browser UI for feedback",
     handler: async (args: string, ctx: any) => {
@@ -105,7 +128,24 @@ export default function planReviewer(pi: any): void {
         description: "Path to the markdown plan file to submit for review",
       }),
     }),
-    async execute(_toolCallId: string, params: { filePath: string }) {
+    async execute(
+      _toolCallId: string,
+      params: { filePath: string },
+      _signal?: AbortSignal,
+      _onUpdate?: any,
+      ctx?: any,
+    ) {
+      if (ctx && !ctx.hasUI) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: "Plan review skipped: interactive UI is not available in this session.",
+            },
+          ],
+          details: { approved: false, error: "no_ui" },
+        };
+      }
       const filePath = params.filePath.replace(/^@/, "");
       try {
         const stdout = execFileSync(PLAN_REVIEWER_BIN, ["review", filePath], {
