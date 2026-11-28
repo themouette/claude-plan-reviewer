@@ -54,6 +54,9 @@ install-updater = false
 # Allow manually edited CI files (macOS codesign step)
 allow-dirty = ["ci"]
 
+[workspace.metadata.dist.github-custom-runners]
+aarch64-apple-darwin = "macos-15"
+
 # The profile that 'dist' will build with
 [profile.dist]
 inherits = "release"
